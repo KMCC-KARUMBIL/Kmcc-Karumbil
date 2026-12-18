@@ -1,6 +1,11 @@
 package com.kmcc.karumbil;
 
 import android.Manifest;
+import android.content.SharedPreferences;
+import java.util.concurrent.Executor;
+import androidx.biometric.BiometricPrompt;
+import androidx.biometric.BiometricManager;
+import android.provider.Settings;
 import android.annotation.SuppressLint;
 import android.content.ClipData;
 import android.content.pm.PackageManager;
@@ -38,6 +43,7 @@ import android.widget.Toast;
 
 import androidx.activity.result.ActivityResultLauncher;
 import androidx.activity.result.contract.ActivityResultContracts;
+import androidx.appcompat.app.AlertDialog;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.core.content.ContextCompat;
 import androidx.core.content.FileProvider;
@@ -63,6 +69,121 @@ public class MainActivity extends AppCompatActivity {
     private File cameraFile;
     private Uri cameraUri;
     private Intent pendingPicker;
+    private volatile boolean manualUpdate = false;
+    private static final int BIO_AUTH = BiometricManager.Authenticators.BIOMETRIC_WEAK | BiometricManager.Authenticators.DEVICE_CREDENTIAL;
+
+    private final ActivityResultLauncher<String> notifPermission =
+            registerForActivityResult(new ActivityResultContracts.RequestPermission(), granted -> { });
+
+    private void askNotifPermission() {
+        if (Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(this,
+                Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+            notifPermission.launch(Manifest.permission.POST_NOTIFICATIONS);
+        }
+    }
+
+    private void js(String code) {
+        if (webView != null) webView.evaluateJavascript(code, null);
+    }
+
+    private void showBioPrompt() {
+        Executor ex = ContextCompat.getMainExecutor(this);
+        BiometricPrompt bp = new BiometricPrompt(this, ex, new BiometricPrompt.AuthenticationCallback() {
+            @Override
+            public void onAuthenticationSucceeded(BiometricPrompt.AuthenticationResult result) {
+                js("window.__bioDone&&window.__bioDone(true)");
+            }
+
+            @Override
+            public void onAuthenticationError(int errorCode, CharSequence errString) {
+                js("window.__bioDone&&window.__bioDone(false)");
+            }
+        });
+        BiometricPrompt.PromptInfo info = new BiometricPrompt.PromptInfo.Builder()
+                .setTitle("KMCC Karumbil")
+                .setSubtitle("ഫിംഗർപ്രിന്റ് / ഫേസ് / സ്ക്രീൻ ലോക്ക് ഉപയോഗിച്ച് സ്ഥിരീകരിക്കുക")
+                .setAllowedAuthenticators(BIO_AUTH)
+                .build();
+        bp.authenticate(info);
+    }
+
+    private class AppBridge {
+        @JavascriptInterface
+        public String version() {
+            return BuildConfig.VERSION_NAME + " (" + BuildConfig.VERSION_CODE + ")";
+        }
+
+        @JavascriptInterface
+        public boolean bioAvailable() {
+            try {
+                return BiometricManager.from(MainActivity.this).canAuthenticate(BIO_AUTH) == BiometricManager.BIOMETRIC_SUCCESS;
+            } catch (Exception e) {
+                return false;
+            }
+        }
+
+        @JavascriptInterface
+        public void bioAuth() {
+            runOnUiThread(() -> showBioPrompt());
+        }
+
+        @JavascriptInterface
+        public void checkUpdate() {
+            manualUpdate = true;
+            runOnUiThread(() -> checkForAppUpdate());
+        }
+
+        @JavascriptInterface
+        public String notifGet() {
+            SharedPreferences sp = getSharedPreferences("kmcc_prefs", Context.MODE_PRIVATE);
+            return "{\"notice\":" + sp.getBoolean("n_notice", true) + ",\"approve\":" + sp.getBoolean("n_appr", true) + "}";
+        }
+
+        @JavascriptInterface
+        public void notifSet(boolean notice, boolean approve) {
+            getSharedPreferences("kmcc_prefs", Context.MODE_PRIVATE).edit()
+                    .putBoolean("n_notice", notice).putBoolean("n_appr", approve).apply();
+            if (notice || approve) runOnUiThread(() -> askNotifPermission());
+        }
+
+        @JavascriptInterface
+        public void setUser(String phone, String apiUrl) {
+            SharedPreferences sp = getSharedPreferences("kmcc_prefs", Context.MODE_PRIVATE);
+            String ph = phone == null ? "" : phone.trim();
+            if (!ph.equals(sp.getString("phone", ""))) {
+                sp.edit().remove("last_status").remove("last_notice").remove("last_pending").apply();
+            }
+            sp.edit().putString("phone", ph).putString("api", apiUrl == null ? "" : apiUrl.trim()).apply();
+            PushHelper.sync(MainActivity.this, ph, sp.getString("role", ""));
+            if (!ph.isEmpty()) runOnUiThread(() -> askNotifPermission());
+        }
+
+        @JavascriptInterface
+        public void setRole(String role) {
+            SharedPreferences sp = getSharedPreferences("kmcc_prefs", Context.MODE_PRIVATE);
+            String r = role == null ? "" : role.trim();
+            sp.edit().putString("role", r).apply();
+            PushHelper.sync(MainActivity.this, sp.getString("phone", ""), r);
+        }
+
+        @JavascriptInterface
+        public void notifSettings() {
+            runOnUiThread(() -> {
+                try {
+                    Intent i;
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                        i = new Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS);
+                        i.putExtra(Settings.EXTRA_APP_PACKAGE, getPackageName());
+                        i.putExtra(Settings.EXTRA_CHANNEL_ID, NotifHelper.CH_NOTICE);
+                    } else {
+                        i = new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + getPackageName()));
+                    }
+                    startActivity(i);
+                } catch (Exception ignored) {
+                }
+            });
+        }
+    }
 
     private WebView webView;
     private SwipeRefreshLayout swipeRefresh;
@@ -71,6 +192,7 @@ public class MainActivity extends AppCompatActivity {
     private ValueCallback<Uri[]> filePathCallback;
     private long activeUpdateDownloadId = -1L;
     private int queuedVersionCode = -1;
+    private int dismissedVersionCode = -1;
     private boolean receiverRegistered = false;
     private final Handler updateHandler = new Handler(Looper.getMainLooper());
     private final Runnable periodicUpdateRunnable = new Runnable() {
@@ -112,6 +234,10 @@ public class MainActivity extends AppCompatActivity {
             cameraUri = FileProvider.getUriForFile(this, getPackageName() + ".fileprovider", cameraFile);
             Intent camera = new Intent(MediaStore.ACTION_IMAGE_CAPTURE);
             camera.putExtra(MediaStore.EXTRA_OUTPUT, cameraUri);
+            // front camera first (hint only; some camera apps ignore it)
+            camera.putExtra("android.intent.extras.CAMERA_FACING", 1);
+            camera.putExtra("android.intent.extras.LENS_FACING_FRONT", 1);
+            camera.putExtra("android.intent.extra.USE_FRONT_CAMERA", true);
             camera.setClipData(ClipData.newRawUri("photo", cameraUri));
             camera.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
             chooser.putExtra(Intent.EXTRA_INITIAL_INTENTS, new Intent[]{camera});
@@ -243,6 +369,13 @@ public class MainActivity extends AppCompatActivity {
         });
 
         webView.addJavascriptInterface(new DownloadBridge(), "AndroidDownload");
+        webView.addJavascriptInterface(new AppBridge(), "AndroidApp");
+        NotifHelper.ensureChannels(this);
+        if (PushHelper.ready(this)) {
+            androidx.work.WorkManager.getInstance(this).cancelUniqueWork("kmcc_notif");
+        } else {
+            NotifHelper.schedule(this);
+        }
 
         webView.setWebViewClient(new WebViewClient() {
             @Override
@@ -389,7 +522,13 @@ public class MainActivity extends AppCompatActivity {
     }
 
     private void checkForAppUpdate() {
-        if (!isNetworkAvailable()) return;
+        final boolean manual = manualUpdate;
+        manualUpdate = false;
+        if (!isNetworkAvailable()) {
+            if (manual) Toast.makeText(this, "ഇന്റർനെറ്റ് കണക്ഷൻ ഇല്ല.", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        if (manual) Toast.makeText(this, "അപ്ഡേറ്റ് പരിശോധിക്കുന്നു...", Toast.LENGTH_SHORT).show();
         Executors.newSingleThreadExecutor().execute(() -> {
             HttpURLConnection conn = null;
             try {
@@ -424,9 +563,13 @@ public class MainActivity extends AppCompatActivity {
                     int remoteCode = obj.optInt("versionCode", 0);
                     String apkUrl = obj.optString("apkUrl", "").trim();
                     String verName = obj.optString("versionName", "New");
-                    if (remoteCode > BuildConfig.VERSION_CODE && remoteCode != queuedVersionCode && apkUrl.startsWith("http")) {
-                        queuedVersionCode = remoteCode;
-                        runOnUiThread(() -> startApkDownload(apkUrl, verName));
+                    if (remoteCode > BuildConfig.VERSION_CODE && apkUrl.startsWith("http")) {
+                        if (manual || (remoteCode != dismissedVersionCode && remoteCode != queuedVersionCode)) {
+                            runOnUiThread(() -> showUpdateDialog(apkUrl, verName, remoteCode));
+                        }
+                    } else if (manual) {
+                        runOnUiThread(() -> Toast.makeText(MainActivity.this,
+                                "നിങ്ങൾ ഏറ്റവും പുതിയ വേർഷനിലാണ് (" + BuildConfig.VERSION_NAME + ")", Toast.LENGTH_LONG).show());
                     }
                 }
             } catch (Exception ignored) {
@@ -434,6 +577,25 @@ public class MainActivity extends AppCompatActivity {
                 if (conn != null) conn.disconnect();
             }
         });
+    }
+
+    private void showUpdateDialog(final String apkUrl, final String verName, final int remoteCode) {
+        if (isFinishing() || isDestroyed()) return;
+        new AlertDialog.Builder(this)
+                .setTitle("പുതിയ അപ്‌ഡേറ്റ് ലഭ്യമാണ് (v" + verName + ")")
+                .setMessage("KMCC Karumbil ആപ്പിന്റെ പുതിയ വേർഷൻ (v" + verName + ") ലഭ്യമാണ്.\n\n"
+                        + "നിങ്ങളുടെ നിലവിലെ വേർഷൻ: v" + BuildConfig.VERSION_NAME + "\n\n"
+                        + "പുതിയ സൗകര്യങ്ങളും സുരക്ഷാ മാറ്റങ്ങളും ലഭിക്കാൻ ഇപ്പോൾ ഡൗൺലോഡ് ചെയ്യുക.")
+                .setCancelable(true)
+                .setPositiveButton("ഡൗൺലോഡ് ചെയ്യുക", (dialog, which) -> {
+                    queuedVersionCode = remoteCode;
+                    startApkDownload(apkUrl, verName);
+                })
+                .setNegativeButton("പിന്നീട്", (dialog, which) -> {
+                    dismissedVersionCode = remoteCode;
+                    dialog.dismiss();
+                })
+                .show();
     }
 
     private void startApkDownload(String apkUrl, String verName) {
