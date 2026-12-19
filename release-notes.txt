@@ -1,3 +1,4 @@
-പുതിയ ഏരിയ ഫീൽഡും അറിയിപ്പുകളും
-ഇമെയിൽ ഇല്ലാത്തവർക്ക് കോഡിനേറ്റർ വഴി പാസ്‌വേഡ് റീസെറ്റ്
-അഡ്മിൻ പാനലിൽ Messages, Dashboard
+Country and area dropdowns (Gulf, India, Others)
+Password reset through your area coordinator when no email is registered
+New Messages and Dashboard in the Admin panel
+Live notice badge on the bell icon
