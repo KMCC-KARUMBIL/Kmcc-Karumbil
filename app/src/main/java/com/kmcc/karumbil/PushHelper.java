@@ -30,7 +30,7 @@ public final class PushHelper {
                 sp.edit().putString("topic_member", digits).apply();
             }
             fm.subscribeToTopic("all_notices");
-            boolean admin = "Admin".equals(role) || "Sub-Admin".equals(role);
+            boolean admin = "Admin".equals(role) || "Sub-Admin".equals(role) || "Coordinator".equals(role);
             boolean was = sp.getBoolean("topic_admin", false);
             if (admin && !was) {
                 fm.subscribeToTopic("admins");

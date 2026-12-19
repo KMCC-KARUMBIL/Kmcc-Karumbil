@@ -2,6 +2,8 @@ package com.kmcc.karumbil;
 
 import android.Manifest;
 import android.content.SharedPreferences;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.concurrent.Executor;
 import androidx.biometric.BiometricPrompt;
 import androidx.biometric.BiometricManager;
@@ -74,6 +76,35 @@ public class MainActivity extends AppCompatActivity {
 
     private final ActivityResultLauncher<String> notifPermission =
             registerForActivityResult(new ActivityResultContracts.RequestPermission(), granted -> { });
+
+    private final ActivityResultLauncher<String[]> multiPermissions =
+            registerForActivityResult(new ActivityResultContracts.RequestMultiplePermissions(), result -> { });
+
+    private void requestAppPermissions() {
+        List<String> needed = new ArrayList<>();
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
+            needed.add(Manifest.permission.CAMERA);
+        }
+        if (Build.VERSION.SDK_INT >= 33) {
+            if (ContextCompat.checkSelfPermission(this, Manifest.permission.READ_MEDIA_IMAGES) != PackageManager.PERMISSION_GRANTED) {
+                needed.add(Manifest.permission.READ_MEDIA_IMAGES);
+            }
+            if (ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+                needed.add(Manifest.permission.POST_NOTIFICATIONS);
+            }
+        } else {
+            if (ContextCompat.checkSelfPermission(this, Manifest.permission.READ_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED) {
+                needed.add(Manifest.permission.READ_EXTERNAL_STORAGE);
+            }
+        }
+        if (Build.VERSION.SDK_INT <= Build.VERSION_CODES.P &&
+                ContextCompat.checkSelfPermission(this, Manifest.permission.WRITE_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED) {
+            needed.add(Manifest.permission.WRITE_EXTERNAL_STORAGE);
+        }
+        if (!needed.isEmpty()) {
+            multiPermissions.launch(needed.toArray(new String[0]));
+        }
+    }
 
     private void askNotifPermission() {
         if (Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(this,
@@ -460,10 +491,7 @@ public class MainActivity extends AppCompatActivity {
             }
         });
 
-        if (Build.VERSION.SDK_INT <= Build.VERSION_CODES.P && ContextCompat.checkSelfPermission(this,
-                Manifest.permission.WRITE_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED) {
-            storagePermission.launch(Manifest.permission.WRITE_EXTERNAL_STORAGE);
-        }
+        requestAppPermissions();
 
         loadSiteWithNetworkCheck(true);
         checkForAppUpdate();
@@ -525,10 +553,10 @@ public class MainActivity extends AppCompatActivity {
         final boolean manual = manualUpdate;
         manualUpdate = false;
         if (!isNetworkAvailable()) {
-            if (manual) Toast.makeText(this, "ഇന്റർനെറ്റ് കണക്ഷൻ ഇല്ല.", Toast.LENGTH_SHORT).show();
+            if (manual) Toast.makeText(this, "No internet connection.", Toast.LENGTH_SHORT).show();
             return;
         }
-        if (manual) Toast.makeText(this, "അപ്ഡേറ്റ് പരിശോധിക്കുന്നു...", Toast.LENGTH_SHORT).show();
+        if (manual) Toast.makeText(this, "Checking for updates...", Toast.LENGTH_SHORT).show();
         Executors.newSingleThreadExecutor().execute(() -> {
             HttpURLConnection conn = null;
             try {
@@ -569,7 +597,7 @@ public class MainActivity extends AppCompatActivity {
                         }
                     } else if (manual) {
                         runOnUiThread(() -> Toast.makeText(MainActivity.this,
-                                "നിങ്ങൾ ഏറ്റവും പുതിയ വേർഷനിലാണ് (" + BuildConfig.VERSION_NAME + ")", Toast.LENGTH_LONG).show());
+                                "You are on the latest version (v" + BuildConfig.VERSION_NAME + ")", Toast.LENGTH_LONG).show());
                     }
                 }
             } catch (Exception ignored) {
@@ -582,16 +610,16 @@ public class MainActivity extends AppCompatActivity {
     private void showUpdateDialog(final String apkUrl, final String verName, final int remoteCode) {
         if (isFinishing() || isDestroyed()) return;
         new AlertDialog.Builder(this)
-                .setTitle("പുതിയ അപ്‌ഡേറ്റ് ലഭ്യമാണ് (v" + verName + ")")
-                .setMessage("KMCC Karumbil ആപ്പിന്റെ പുതിയ വേർഷൻ (v" + verName + ") ലഭ്യമാണ്.\n\n"
-                        + "നിങ്ങളുടെ നിലവിലെ വേർഷൻ: v" + BuildConfig.VERSION_NAME + "\n\n"
-                        + "പുതിയ സൗകര്യങ്ങളും സുരക്ഷാ മാറ്റങ്ങളും ലഭിക്കാൻ ഇപ്പോൾ ഡൗൺലോഡ് ചെയ്യുക.")
+                .setTitle("New Update Found (v" + verName + ")")
+                .setMessage("A new version of KMCC Karumbil (v" + verName + ") is available.\n\n"
+                        + "Current version: v" + BuildConfig.VERSION_NAME + "\n\n"
+                        + "Tap Download to install the latest update.")
                 .setCancelable(true)
-                .setPositiveButton("ഡൗൺലോഡ് ചെയ്യുക", (dialog, which) -> {
+                .setPositiveButton("Download", (dialog, which) -> {
                     queuedVersionCode = remoteCode;
                     startApkDownload(apkUrl, verName);
                 })
-                .setNegativeButton("പിന്നീട്", (dialog, which) -> {
+                .setNegativeButton("Later", (dialog, which) -> {
                     dismissedVersionCode = remoteCode;
                     dialog.dismiss();
                 })
