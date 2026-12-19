@@ -210,7 +210,7 @@ public final class UpdateUi {
         lLp.topMargin = dp(a, 10);
         lb.setLayoutParams(lLp);
         card.addView(lb);
-        card.addView(tv(a, "Download കഴിഞ്ഞാൽ Install ചോദിക്കും.", 12, TEXT_MUT, false));
+        card.addView(tv(a, "When the download finishes, tap Install.", 12, TEXT_MUT, false));
         d.setContentView(card);
         d.setCancelable(false);
         Window w = d.getWindow();

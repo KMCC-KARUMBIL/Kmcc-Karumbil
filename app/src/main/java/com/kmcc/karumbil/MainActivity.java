@@ -655,7 +655,7 @@ public class MainActivity extends AppCompatActivity {
                                   final String notes, final boolean force) {
         if (isFinishing() || isDestroyed() || updateDialogOpen) return;
         StringBuilder msg = new StringBuilder(force
-                ? "ഈ അപ്‌ഡേറ്റ് നിർബന്ധമാണ്. തുടരാൻ പുതിയ വേർഷൻ ഇൻസ്റ്റാൾ ചെയ്യുക."
+                ? "This update is required. Please install the new version to continue."
                 : "A newer version of KMCC Karumbil is ready. Update now to get the latest features and fixes.");
         if (!notes.isEmpty()) {
             msg.append("\n\n\u2728 What's new\n");
