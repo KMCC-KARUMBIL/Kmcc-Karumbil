@@ -15,8 +15,8 @@ android {
         minSdk 24
         targetSdk 34
         def run = (System.getenv("GITHUB_RUN_NUMBER") ?: "0") as int
-        versionCode 100 + run
-        versionName "2." + run
+        versionCode 300 + run
+        versionName "3.0" + run
         def repo = System.getenv("GITHUB_REPOSITORY")
         def url = repo ? "https://github.com/${repo}/releases/latest/download/version.json" : ""
         buildConfigField "String", "UPDATE_URL", "\"${url}\""
