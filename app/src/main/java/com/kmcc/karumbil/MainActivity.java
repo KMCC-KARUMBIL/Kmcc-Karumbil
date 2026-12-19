@@ -549,16 +549,32 @@ public class MainActivity extends AppCompatActivity {
         updateHandler.removeCallbacks(periodicUpdateRunnable);
     }
 
+    private android.app.Dialog checkingDlg;
+
+    private void dismissChecking() {
+        final android.app.Dialog d = checkingDlg;
+        checkingDlg = null;
+        if (d != null) runOnUiThread(() -> { try { d.dismiss(); } catch (Exception ignored) { } });
+    }
+
+    private void showUpdateStatus(String icon, String title, String msg, String chip) {
+        runOnUiThread(() -> UpdateUi.show(this, icon, title, msg, chip, false, "OK", null, null, null));
+    }
+
     private void checkForAppUpdate() {
         final boolean manual = manualUpdate;
         manualUpdate = false;
         if (!isNetworkAvailable()) {
-            if (manual) Toast.makeText(this, "No internet connection.", Toast.LENGTH_SHORT).show();
+            if (manual) showUpdateStatus("\uD83D\uDCF5", "No internet", "Please connect to the internet and try again.", null);
             return;
         }
-        if (manual) Toast.makeText(this, "Checking for updates...", Toast.LENGTH_SHORT).show();
+        if (manual) {
+            checkingDlg = UpdateUi.show(this, "\uD83D\uDD0E", "Checking for updates", "Please wait a moment...",
+                    "v" + BuildConfig.VERSION_NAME, true, null, null, null, null);
+        }
         Executors.newSingleThreadExecutor().execute(() -> {
             HttpURLConnection conn = null;
+            boolean handled = false;
             try {
                 String targetUrl = (UPDATE_JSON_URL != null && !UPDATE_JSON_URL.trim().isEmpty())
                         ? UPDATE_JSON_URL.trim()
@@ -567,8 +583,13 @@ public class MainActivity extends AppCompatActivity {
                 conn = (HttpURLConnection) u.openConnection();
                 conn.setConnectTimeout(8000);
                 conn.setReadTimeout(8000);
+                conn.setInstanceFollowRedirects(true);
                 conn.setRequestProperty("Cache-Control", "no-cache");
-                if (conn.getResponseCode() != 200) return;
+                if (conn.getResponseCode() != 200) {
+                    dismissChecking();
+                    if (manual) showUpdateStatus("\u26A0\uFE0F", "Could not check", "Update server is not reachable right now (code " + conn.getResponseCode() + "). Please try again later.", null);
+                    return;
+                }
 
                 BufferedReader br = new BufferedReader(new InputStreamReader(conn.getInputStream()));
                 StringBuilder sb = new StringBuilder();
@@ -587,20 +608,27 @@ public class MainActivity extends AppCompatActivity {
                     }
                 }
 
+                dismissChecking();
                 if (obj != null) {
                     int remoteCode = obj.optInt("versionCode", 0);
                     String apkUrl = obj.optString("apkUrl", "").trim();
                     String verName = obj.optString("versionName", "New");
                     if (remoteCode > BuildConfig.VERSION_CODE && apkUrl.startsWith("http")) {
+                        handled = true;
                         if (manual || (remoteCode != dismissedVersionCode && remoteCode != queuedVersionCode)) {
                             runOnUiThread(() -> showUpdateDialog(apkUrl, verName, remoteCode));
                         }
                     } else if (manual) {
-                        runOnUiThread(() -> Toast.makeText(MainActivity.this,
-                                "You are on the latest version (v" + BuildConfig.VERSION_NAME + ")", Toast.LENGTH_LONG).show());
+                        handled = true;
+                        showUpdateStatus("\u2705", "You're up to date",
+                                "You are using the latest version of KMCC Karumbil.",
+                                "v" + BuildConfig.VERSION_NAME + "  (" + BuildConfig.VERSION_CODE + ")");
                     }
                 }
-            } catch (Exception ignored) {
+                if (!handled && manual) showUpdateStatus("\u26A0\uFE0F", "Could not check", "Update information is not available right now. Please try again later.", null);
+            } catch (Exception e) {
+                dismissChecking();
+                if (manual) showUpdateStatus("\u26A0\uFE0F", "Could not check", "Something went wrong while checking for updates. Please try again.", null);
             } finally {
                 if (conn != null) conn.disconnect();
             }
@@ -609,19 +637,14 @@ public class MainActivity extends AppCompatActivity {
 
     private void showUpdateDialog(final String apkUrl, final String verName, final int remoteCode) {
         if (isFinishing() || isDestroyed()) return;
-        new AlertDialog.Builder(this)
-                .setTitle("New update available")
-                .setMessage("v" + BuildConfig.VERSION_NAME + " -> v" + verName)
-                .setCancelable(true)
-                .setPositiveButton("Download", (dialog, which) -> {
+        UpdateUi.show(this, "\uD83D\uDE80", "New update available",
+                "A newer version of KMCC Karumbil is ready. Update now to get the latest features and fixes.",
+                "v" + BuildConfig.VERSION_NAME + "   \u2192   v" + verName, false,
+                "Update now", () -> {
                     queuedVersionCode = remoteCode;
                     startApkDownload(apkUrl, verName);
-                })
-                .setNegativeButton("Later", (dialog, which) -> {
-                    dismissedVersionCode = remoteCode;
-                    dialog.dismiss();
-                })
-                .show();
+                },
+                "Later", () -> dismissedVersionCode = remoteCode);
     }
 
     private void startApkDownload(String apkUrl, String verName) {
@@ -637,7 +660,9 @@ public class MainActivity extends AppCompatActivity {
                     .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
                     .setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, fileName);
             activeUpdateDownloadId = dm.enqueue(req);
-            Toast.makeText(this, "Downloading update (" + verName + ") to Downloads...", Toast.LENGTH_LONG).show();
+            UpdateUi.show(this, "\u2B07\uFE0F", "Downloading update",
+                    "The new version is downloading. When it finishes, tap the notification (or open Downloads) and press Install.",
+                    "v" + verName, false, "OK", null, null, null);
         } catch (Exception ignored) {
         }
     }
