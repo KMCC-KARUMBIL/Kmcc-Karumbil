@@ -610,10 +610,8 @@ public class MainActivity extends AppCompatActivity {
     private void showUpdateDialog(final String apkUrl, final String verName, final int remoteCode) {
         if (isFinishing() || isDestroyed()) return;
         new AlertDialog.Builder(this)
-                .setTitle("New Update Found (v" + verName + ")")
-                .setMessage("A new version of KMCC Karumbil (v" + verName + ") is available.\n\n"
-                        + "Current version: v" + BuildConfig.VERSION_NAME + "\n\n"
-                        + "Tap Download to install the latest update.")
+                .setTitle("New update available")
+                .setMessage("v" + BuildConfig.VERSION_NAME + " -> v" + verName)
                 .setCancelable(true)
                 .setPositiveButton("Download", (dialog, which) -> {
                     queuedVersionCode = remoteCode;
