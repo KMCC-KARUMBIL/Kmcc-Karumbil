@@ -32,5 +32,9 @@ jobs:
         run: |
           N=$GITHUB_RUN_NUMBER
           cp app/build/outputs/apk/release/app-release.apk KMCC-Karumbil.apk
-          echo "{\"versionCode\":$((300+N)),\"versionName\":\"3.$N\",\"apkUrl\":\"https://github.com/$GITHUB_REPOSITORY/releases/download/v$N/KMCC-Karumbil.apk\"}" > version.json
+          MSG=$(git log -1 --pretty=%B)
+          if [ -f release-notes.txt ]; then NOTES=$(cat release-notes.txt); else NOTES=$(git log -1 --pretty=%s); fi
+          FORCE=false
+          if echo "$MSG" | grep -qi "\[force\]" || [ -f FORCE_UPDATE ]; then FORCE=true; fi
+          jq -n --argjson vc $((300+N)) --arg vn "3.$N" --arg url "https://github.com/$GITHUB_REPOSITORY/releases/download/v$N/KMCC-Karumbil.apk" --arg notes "$NOTES" --argjson force $FORCE '{versionCode:$vc,versionName:$vn,apkUrl:$url,notes:$notes,force:$force}' > version.json
           gh release create "v$N" KMCC-Karumbil.apk version.json --title "Version 3.$N" --notes "KMCC Karumbil app" --latest
