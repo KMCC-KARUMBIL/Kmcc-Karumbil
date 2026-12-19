@@ -12,6 +12,7 @@ import android.view.ViewGroup;
 import android.view.Window;
 import android.widget.LinearLayout;
 import android.widget.ProgressBar;
+import android.widget.ScrollView;
 import android.widget.TextView;
 
 /** KMCC themed (green + gold) dialogs for update status messages. */
@@ -67,6 +68,13 @@ public final class UpdateUi {
     public static Dialog show(final Activity a, String icon, String title, String message, String chip,
                               boolean spinner, String primary, final Runnable onPrimary,
                               String secondary, final Runnable onSecondary) {
+        return showEx(a, icon, title, message, chip, spinner, primary, onPrimary, secondary, onSecondary, !spinner);
+    }
+
+    /** Same as show(), with explicit cancelable (false = forced update: no back / outside tap). */
+    public static Dialog showEx(final Activity a, String icon, String title, String message, String chip,
+                                boolean spinner, String primary, final Runnable onPrimary,
+                                String secondary, final Runnable onSecondary, boolean cancelable) {
         final Dialog d = new Dialog(a);
         d.requestWindowFeature(Window.FEATURE_NO_TITLE);
 
@@ -100,8 +108,16 @@ public final class UpdateUi {
             m.setLineSpacing(0f, 1.2f);
             LinearLayout.LayoutParams mLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
             mLp.topMargin = dp(a, 12);
-            m.setLayoutParams(mLp);
-            card.addView(m);
+            final int maxH = (int) (a.getResources().getDisplayMetrics().heightPixels * 0.34f);
+            ScrollView sv = new ScrollView(a) {
+                @Override
+                protected void onMeasure(int w, int h) {
+                    super.onMeasure(w, View.MeasureSpec.makeMeasureSpec(maxH, View.MeasureSpec.AT_MOST));
+                }
+            };
+            sv.setLayoutParams(mLp);
+            sv.addView(m);
+            card.addView(sv);
         }
 
         if (spinner) {
@@ -128,7 +144,8 @@ public final class UpdateUi {
         }
 
         d.setContentView(card);
-        d.setCancelable(!spinner);
+        d.setCancelable(cancelable);
+        d.setCanceledOnTouchOutside(cancelable);
         Window w = d.getWindow();
         if (w != null) {
             w.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
@@ -136,5 +153,73 @@ public final class UpdateUi {
         }
         if (!a.isFinishing() && !a.isDestroyed()) d.show();
         return d;
+    }
+
+    /** Determinate download progress dialog. */
+    public static final class Progress {
+        public Dialog dialog;
+        public ProgressBar bar;
+        public TextView label;
+
+        public void set(int pct, String text) {
+            if (bar != null) { bar.setIndeterminate(false); bar.setProgress(Math.max(0, Math.min(100, pct))); }
+            if (label != null) label.setText(text);
+        }
+
+        public void dismiss() {
+            try { if (dialog != null) dialog.dismiss(); } catch (Exception ignored) { }
+        }
+    }
+
+    public static Progress progress(final Activity a, String title, String chip) {
+        final Progress p = new Progress();
+        final Dialog d = new Dialog(a);
+        d.requestWindowFeature(Window.FEATURE_NO_TITLE);
+        LinearLayout card = new LinearLayout(a);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setGravity(Gravity.CENTER_HORIZONTAL);
+        card.setPadding(dp(a, 22), dp(a, 26), dp(a, 22), dp(a, 22));
+        card.setBackground(box(GREEN, 24, 2, GOLD, a));
+        TextView ic = tv(a, "\u2B07\uFE0F", 30, Color.WHITE, false);
+        ic.setBackground(box(GREEN_DK, 40, 2, GOLD, a));
+        LinearLayout.LayoutParams icLp = new LinearLayout.LayoutParams(dp(a, 72), dp(a, 72));
+        icLp.bottomMargin = dp(a, 14);
+        ic.setLayoutParams(icLp);
+        card.addView(ic);
+        card.addView(tv(a, title, 20, Color.WHITE, true));
+        if (chip != null) {
+            TextView c = tv(a, chip, 14, GOLD, true);
+            c.setPadding(dp(a, 14), dp(a, 6), dp(a, 14), dp(a, 6));
+            c.setBackground(box(GREEN_DK, 20, 1, GOLD, a));
+            LinearLayout.LayoutParams cLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            cLp.topMargin = dp(a, 12);
+            c.setLayoutParams(cLp);
+            card.addView(c);
+        }
+        ProgressBar pb = new ProgressBar(a, null, android.R.attr.progressBarStyleHorizontal);
+        pb.setMax(100);
+        pb.setIndeterminate(true);
+        pb.getProgressDrawable().setColorFilter(GOLD, android.graphics.PorterDuff.Mode.SRC_IN);
+        pb.getIndeterminateDrawable().setColorFilter(GOLD, android.graphics.PorterDuff.Mode.SRC_IN);
+        LinearLayout.LayoutParams pLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(a, 10));
+        pLp.topMargin = dp(a, 20);
+        pb.setLayoutParams(pLp);
+        card.addView(pb);
+        TextView lb = tv(a, "Starting download...", 14, TEXT_LT, false);
+        LinearLayout.LayoutParams lLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lLp.topMargin = dp(a, 10);
+        lb.setLayoutParams(lLp);
+        card.addView(lb);
+        card.addView(tv(a, "Download കഴിഞ്ഞാൽ Install ചോദിക്കും.", 12, TEXT_MUT, false));
+        d.setContentView(card);
+        d.setCancelable(false);
+        Window w = d.getWindow();
+        if (w != null) {
+            w.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
+            w.setLayout((int) (a.getResources().getDisplayMetrics().widthPixels * 0.88f), ViewGroup.LayoutParams.WRAP_CONTENT);
+        }
+        p.dialog = d; p.bar = pb; p.label = lb;
+        if (!a.isFinishing() && !a.isDestroyed()) d.show();
+        return p;
     }
 }

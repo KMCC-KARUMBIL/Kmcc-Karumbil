@@ -185,8 +185,20 @@ public class MainActivity extends AppCompatActivity {
                 sp.edit().remove("last_status").remove("last_notice").remove("last_pending").apply();
             }
             sp.edit().putString("phone", ph).putString("api", apiUrl == null ? "" : apiUrl.trim()).apply();
+            if (ph.isEmpty()) PushHelper.clearTopics(MainActivity.this);
             PushHelper.sync(MainActivity.this, ph, sp.getString("role", ""));
             if (!ph.isEmpty()) runOnUiThread(() -> askNotifPermission());
+        }
+
+        @JavascriptInterface
+        public void setTopics(String json) {
+            try {
+                org.json.JSONArray a = new org.json.JSONArray(json == null ? "[]" : json);
+                java.util.ArrayList<String> l = new java.util.ArrayList<>();
+                for (int i = 0; i < a.length(); i++) l.add(a.optString(i, ""));
+                PushHelper.syncTopics(MainActivity.this, l);
+            } catch (Exception ignored) {
+            }
         }
 
         @JavascriptInterface
@@ -613,10 +625,12 @@ public class MainActivity extends AppCompatActivity {
                     int remoteCode = obj.optInt("versionCode", 0);
                     String apkUrl = obj.optString("apkUrl", "").trim();
                     String verName = obj.optString("versionName", "New");
+                    final String notes = obj.optString("notes", "").trim();
+                    final boolean force = obj.optBoolean("force", false);
                     if (remoteCode > BuildConfig.VERSION_CODE && apkUrl.startsWith("http")) {
                         handled = true;
-                        if (manual || (remoteCode != dismissedVersionCode && remoteCode != queuedVersionCode)) {
-                            runOnUiThread(() -> showUpdateDialog(apkUrl, verName, remoteCode));
+                        if (force || manual || (remoteCode != dismissedVersionCode && remoteCode != queuedVersionCode)) {
+                            runOnUiThread(() -> showUpdateDialog(apkUrl, verName, remoteCode, notes, force));
                         }
                     } else if (manual) {
                         handled = true;
@@ -635,16 +649,36 @@ public class MainActivity extends AppCompatActivity {
         });
     }
 
-    private void showUpdateDialog(final String apkUrl, final String verName, final int remoteCode) {
-        if (isFinishing() || isDestroyed()) return;
-        UpdateUi.show(this, "\uD83D\uDE80", "New update available",
-                "A newer version of KMCC Karumbil is ready. Update now to get the latest features and fixes.",
+    private boolean updateDialogOpen = false;
+
+    private void showUpdateDialog(final String apkUrl, final String verName, final int remoteCode,
+                                  final String notes, final boolean force) {
+        if (isFinishing() || isDestroyed() || updateDialogOpen) return;
+        StringBuilder msg = new StringBuilder(force
+                ? "ഈ അപ്‌ഡേറ്റ് നിർബന്ധമാണ്. തുടരാൻ പുതിയ വേർഷൻ ഇൻസ്റ്റാൾ ചെയ്യുക."
+                : "A newer version of KMCC Karumbil is ready. Update now to get the latest features and fixes.");
+        if (!notes.isEmpty()) {
+            msg.append("\n\n\u2728 What's new\n");
+            for (String ln : notes.split("\\r?\\n")) {
+                String t = ln.trim();
+                if (t.isEmpty()) continue;
+                msg.append(t.startsWith("-") || t.startsWith("\u2022") ? "" : "\u2022 ").append(t).append("\n");
+            }
+        }
+        updateDialogOpen = true;
+        android.app.Dialog ud = UpdateUi.showEx(this, force ? "\uD83D\uDD12" : "\uD83D\uDE80", force ? "Update required" : "New update available",
+                msg.toString().trim(),
                 "v" + BuildConfig.VERSION_NAME + "   \u2192   v" + verName, false,
                 "Update now", () -> {
+                    updateDialogOpen = false;
                     queuedVersionCode = remoteCode;
                     startApkDownload(apkUrl, verName);
                 },
-                "Later", () -> dismissedVersionCode = remoteCode);
+                force ? null : "Later", () -> {
+                    updateDialogOpen = false;
+                    dismissedVersionCode = remoteCode;
+                }, !force);
+        ud.setOnDismissListener(x -> updateDialogOpen = false);
     }
 
     private void startApkDownload(String apkUrl, String verName) {
@@ -660,11 +694,40 @@ public class MainActivity extends AppCompatActivity {
                     .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
                     .setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, fileName);
             activeUpdateDownloadId = dm.enqueue(req);
-            UpdateUi.show(this, "\u2B07\uFE0F", "Downloading update",
-                    "The new version is downloading. When it finishes, tap the notification (or open Downloads) and press Install.",
-                    "v" + verName, false, "OK", null, null, null);
+            trackDownload(dm, activeUpdateDownloadId, verName);
         } catch (Exception ignored) {
         }
+    }
+
+    private void trackDownload(final DownloadManager dm, final long id, String verName) {
+        final UpdateUi.Progress pr = UpdateUi.progress(this, "Downloading update", "v" + verName);
+        final android.os.Handler h = new android.os.Handler(android.os.Looper.getMainLooper());
+        h.post(new Runnable() {
+            @Override
+            public void run() {
+                android.database.Cursor c = null;
+                try {
+                    c = dm.query(new DownloadManager.Query().setFilterById(id));
+                    if (c != null && c.moveToFirst()) {
+                        int st = c.getInt(c.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS));
+                        long got = c.getLong(c.getColumnIndexOrThrow(DownloadManager.COLUMN_BYTES_DOWNLOADED_SO_FAR));
+                        long tot = c.getLong(c.getColumnIndexOrThrow(DownloadManager.COLUMN_TOTAL_SIZE_BYTES));
+                        if (st == DownloadManager.STATUS_SUCCESSFUL) { pr.dismiss(); return; }
+                        if (st == DownloadManager.STATUS_FAILED) {
+                            pr.dismiss();
+                            UpdateUi.show(MainActivity.this, "\u26A0\uFE0F", "Download failed", "Please check your internet and try again.", null, false, "OK", null, null, null);
+                            return;
+                        }
+                        if (tot > 0) pr.set((int) (got * 100 / tot), (got * 100 / tot) + "%   (" + (got / 1048576) + " / " + (tot / 1048576) + " MB)");
+                    }
+                } catch (Exception ignored) {
+                } finally {
+                    if (c != null) c.close();
+                }
+                if (!isFinishing() && !isDestroyed()) h.postDelayed(this, 500);
+                else pr.dismiss();
+            }
+        });
     }
 
     private void installApkFromUri(Uri uri) {
