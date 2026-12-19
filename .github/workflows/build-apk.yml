@@ -32,5 +32,5 @@ jobs:
         run: |
           N=$GITHUB_RUN_NUMBER
           cp app/build/outputs/apk/release/app-release.apk KMCC-Karumbil.apk
-          echo "{\"versionCode\":$((100+N)),\"versionName\":\"2.$N\",\"apkUrl\":\"https://github.com/$GITHUB_REPOSITORY/releases/download/v$N/KMCC-Karumbil.apk\"}" > version.json
-          gh release create "v$N" KMCC-Karumbil.apk version.json --title "Version 2.$N" --notes "KMCC Karumbil app" --latest
+          echo "{\"versionCode\":$((300+N)),\"versionName\":\"3.$N\",\"apkUrl\":\"https://github.com/$GITHUB_REPOSITORY/releases/download/v$N/KMCC-Karumbil.apk\"}" > version.json
+          gh release create "v$N" KMCC-Karumbil.apk version.json --title "Version 3.$N" --notes "KMCC Karumbil app" --latest
