@@ -1,4 +1,4 @@
-Country and area dropdowns (Gulf, India, Others)
-Password reset through your area coordinator when no email is registered
-New Messages and Dashboard in the Admin panel
-Live notice badge on the bell icon
+Security: automatic logout after 15 min (members) / 10 min (admins and coordinators)
+Admin panel now asks for your password again
+Green dot for members who are online
+Same-name account checks with Main Admin approval
