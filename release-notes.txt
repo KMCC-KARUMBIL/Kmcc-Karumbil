@@ -1,4 +1,4 @@
-Security: automatic logout after 15 min (members) / 10 min (admins and coordinators)
-Admin panel now asks for your password again
-Green dot for members who are online
-Same-name account checks with Main Admin approval
+Longer sessions: members stay logged in for 24 hours, admins and coordinators for 1 hour
+Confirmation before deleting notices and messages
+Sent messages can now be deleted
+Messages also appear as notifications when the app is closed

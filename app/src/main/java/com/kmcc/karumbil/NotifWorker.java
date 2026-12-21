@@ -31,7 +31,7 @@ public class NotifWorker extends Worker {
         boolean nAppr = sp.getBoolean("n_appr", true);
         if (phone.isEmpty() || !api.startsWith("https://")) return Result.success();
         if (!nNotice && !nAppr) {
-            sp.edit().remove("last_status").remove("last_notice").remove("last_pending").apply();
+            sp.edit().remove("last_status").remove("last_notice").remove("last_msg").remove("last_pending").apply();
             return Result.success();
         }
         HttpURLConnection conn = null;
@@ -66,6 +66,15 @@ public class NotifWorker extends Worker {
                     NotifHelper.show(c, NotifHelper.CH_NOTICE, 2002, "പുതിയ അറിയിപ്പ്", lt.optString("title", ""));
                 }
                 ed.putInt("last_notice", row);
+            }
+            JSONObject mg = o.optJSONObject("msg");
+            if (mg != null) {
+                int mrow = mg.optInt("row", 0);
+                int lastM = sp.getInt("last_msg", -1);
+                if (lastM >= 0 && mrow > lastM && nNotice) {
+                    NotifHelper.show(c, NotifHelper.CH_NOTICE, 2004, "New message", mg.optString("title", ""));
+                }
+                ed.putInt("last_msg", mrow);
             }
             if (o.has("pending")) {
                 int pc = o.optInt("pending", 0);
