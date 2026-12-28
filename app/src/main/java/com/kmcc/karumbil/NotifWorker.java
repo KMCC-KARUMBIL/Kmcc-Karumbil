@@ -36,7 +36,8 @@ public class NotifWorker extends Worker {
         }
         HttpURLConnection conn = null;
         try {
-            URL u = new URL(api + "?action=notif&phone=" + URLEncoder.encode(phone, "UTF-8"));
+            URL u = new URL(api + "?action=notif&phone=" + URLEncoder.encode(phone, "UTF-8")
+                    + "&nk=" + URLEncoder.encode(sp.getString("notif_key", ""), "UTF-8"));
             conn = (HttpURLConnection) u.openConnection();
             conn.setConnectTimeout(10000);
             conn.setReadTimeout(15000);

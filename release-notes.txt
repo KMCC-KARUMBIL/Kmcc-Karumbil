@@ -1,4 +1,3 @@
-Longer sessions: members stay logged in for 24 hours, admins and coordinators for 1 hour
-Confirmation before deleting notices and messages
-Sent messages can now be deleted
-Messages also appear as notifications when the app is closed
+Security improvement for notifications
+Outside links now open in your browser
+Please open the app and log in once after updating

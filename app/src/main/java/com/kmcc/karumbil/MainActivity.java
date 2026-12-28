@@ -178,10 +178,16 @@ public class MainActivity extends AppCompatActivity {
         }
 
         @JavascriptInterface
+        public void setNotifKey(String key) {
+            getSharedPreferences("kmcc_prefs", Context.MODE_PRIVATE).edit().putString("notif_key", key == null ? "" : key).apply();
+        }
+
+        @JavascriptInterface
         public void setUser(String phone, String apiUrl) {
             SharedPreferences sp = getSharedPreferences("kmcc_prefs", Context.MODE_PRIVATE);
             String ph = phone == null ? "" : phone.trim();
             if (!ph.equals(sp.getString("phone", ""))) {
+                sp.edit().remove("notif_key").remove("last_msg").apply();
                 sp.edit().remove("last_status").remove("last_notice").remove("last_pending").apply();
             }
             sp.edit().putString("phone", ph).putString("api", apiUrl == null ? "" : apiUrl.trim()).apply();
@@ -455,6 +461,18 @@ public class MainActivity extends AppCompatActivity {
                     try {
                         Intent intent = new Intent(Intent.ACTION_VIEW, Uri.parse(url));
                         startActivity(intent);
+                    } catch (Exception e) {
+                        Toast.makeText(MainActivity.this, "App not found", Toast.LENGTH_SHORT).show();
+                    }
+                    return true;
+                }
+                // Only our own site may load inside the app (it has access to the app bridge).
+                Uri target = request.getUrl();
+                String scheme = target.getScheme();
+                if (request.isForMainFrame() && ("http".equals(scheme) || "https".equals(scheme))
+                        && !Uri.parse(SITE_URL).getHost().equalsIgnoreCase(target.getHost())) {
+                    try {
+                        startActivity(new Intent(Intent.ACTION_VIEW, target));
                     } catch (Exception e) {
                         Toast.makeText(MainActivity.this, "App not found", Toast.LENGTH_SHORT).show();
                     }
